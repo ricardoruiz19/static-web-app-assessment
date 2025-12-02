@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Assessment Teradata → Azure - Standalone</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; }
+        .print-only { display: none; }
+        @media print {
+            .no-print { display: none !important; }
+            .print-only { display: block; }
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const AssessmentApp = () => {
+            const [expandedSections, setExpandedSections] = useState({});
+            const [responses, setResponses] = useState({});
+            const [clientInfo, setClientInfo] = useState({
+                clientName: '',
+                date: new Date().toISOString().split('T')[0],
+                contact: '',
+                completedBy: ''
+            });
+
+            // Cargar datos desde localStorage al iniciar
+            useEffect(() => {
+                const savedResponses = localStorage.getItem('teradataAssessment');
+                const savedClient = localStorage.getItem('teradataAssessmentClient');
+                if (savedResponses) {
+                    setResponses(JSON.parse(savedResponses));
+                }
+                if (savedClient) {
+                    setClientInfo(JSON.parse(savedClient));
+                }
+            }, []);
+
+            // Guardar automáticamente en localStorage
+            useEffect(() => {
+                localStorage.setItem('teradataAssessment', JSON.stringify(responses));
+            }, [responses]);
+
+            useEffect(() => {
+                localStorage.setItem('teradataAssessmentClient', JSON.stringify(clientInfo));
+            }, [clientInfo]);
+
+            const toggleSection = (section) => {
+                setExpandedSections(prev => ({
+                    ...prev,
+                    [section]: !prev[section]
+                }));
+            };
+
+            const handleInputChange = (questionId, value) => {
+                setResponses(prev => ({
+                    ...prev,
+                    [questionId]: value
+                }));
+            };
+
+            const handleClientInfoChange = (field, value) => {
+                setClientInfo(prev => ({
+                    ...prev,
+                    [field]: value
+                }));
+            };
+
+            const calculateCompletion = () => {
+                const totalQuestions = assessmentSections.reduce((acc, section) => acc + section.questions.length, 0);
+                const answeredQuestions = Object.keys(responses).filter(key => responses[key] && responses[key] !== '').length;
+                return Math.round((answeredQuestions / totalQuestions) * 100);
+            };
+
+            const exportToJSON = () => {
+                const data = {
+                    clientInfo,
+                    responses,
+                    exportDate: new Date().toISOString(),
+                    completion: calculateCompletion()
+                };
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `assessment-teradata-azure-${clientInfo.clientName || 'client'}-${new Date().toISOString().split('T')[0]}.json`;
+                a.click();
+            };
+
+            const exportToCSV = () => {
+                // UTF-8 BOM para compatibilidad con Excel
+                const BOM = '\uFEFF';
+                let csv = BOM + 'Sección,ID,Pregunta,Prioridad,Respuesta\n';
+                assessmentSections.forEach(section => {
+                    section.questions.forEach(q => {
+                        const response = responses[q.id] || '';
+                        // Escapar comillas dobles duplicándolas
+                        const escapeCSV = (str) => str.replace(/"/g, '""');
+                        csv += `"${escapeCSV(section.title)}","${q.id}","${escapeCSV(q.label)}","${section.priority}","${escapeCSV(response)}"\n`;
+                    });
+                });
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `assessment-teradata-azure-${clientInfo.clientName || 'client'}-${new Date().toISOString().split('T')[0]}.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+            };
+
+            const clearAllData = () => {
+                if (confirm('¿Estás seguro de que quieres borrar TODOS los datos? Esta acción no se puede deshacer.')) {
+                    localStorage.removeItem('teradataAssessment');
+                    localStorage.removeItem('teradataAssessmentClient');
+                    setResponses({});
+                    setClientInfo({
+                        clientName: '',
+                        date: new Date().toISOString().split('T')[0],
+                        contact: '',
+                        completedBy: ''
+                    });
+                    alert('Datos borrados exitosamente');
+                }
+            };
+
+            const assessmentSections = [
+                {
+                    id: 'inventory',
+                    title: '1. Inventario Actual de Teradata',
+                    priority: 'high',
+                    questions: [
+                        { id: 'td_version', label: 'Versión de Teradata', type: 'text', placeholder: 'Ej: 17.10' },
+                        { id: 'td_size', label: 'Tamaño total de datos (TB)', type: 'number', placeholder: 'Ej: 50' },
+                        { id: 'td_tables', label: 'Número total de tablas', type: 'number', placeholder: 'Ej: 2500' },
+                        { id: 'td_views', label: 'Número de vistas', type: 'number', placeholder: 'Ej: 800' },
+                        { id: 'td_stored_procs', label: 'Stored Procedures / Macros', type: 'number', placeholder: 'Ej: 150' },
+                        { id: 'td_databases', label: 'Número de bases de datos', type: 'number', placeholder: 'Ej: 12' },
+                        { id: 'td_users', label: 'Número de usuarios activos', type: 'number', placeholder: 'Ej: 200' },
+                        { id: 'td_growth', label: 'Crecimiento anual de datos (%)', type: 'number', placeholder: 'Ej: 20' }
+                    ]
+                },
+                {
+                    id: 'workload',
+                    title: '2. Caracterización de Workload',
+                    priority: 'high',
+                    questions: [
+                        { id: 'workload_type', label: 'Tipo predominante de workload', type: 'select', options: ['OLAP - Analítico', 'OLTP - Transaccional', 'Mixto', 'Data Warehouse', 'Data Mart'] },
+                        { id: 'query_complexity', label: 'Complejidad de queries', type: 'select', options: ['Simple (< 5 joins)', 'Media (5-15 joins)', 'Alta (> 15 joins)', 'Mixta'] },
+                        { id: 'concurrent_users', label: 'Usuarios concurrentes pico', type: 'number', placeholder: 'Ej: 50' },
+                        { id: 'avg_query_time', label: 'Tiempo promedio de query (seg)', type: 'number', placeholder: 'Ej: 30' },
+                        { id: 'batch_windows', label: 'Ventana de carga batch', type: 'text', placeholder: 'Ej: 23:00 - 05:00' },
+                        { id: 'realtime_required', label: '¿Requiere procesamiento real-time?', type: 'select', options: ['No', 'Sí - streaming', 'Sí - near real-time (< 5 min)'] },
+                        { id: 'sla_query', label: 'SLA queries interactivos (seg)', type: 'number', placeholder: 'Ej: 10' },
+                        { id: 'sla_reports', label: 'SLA reportes/dashboards (min)', type: 'number', placeholder: 'Ej: 5' }
+                    ]
+                },
+                {
+                    id: 'etl',
+                    title: '3. Procesos ETL/ELT',
+                    priority: 'high',
+                    questions: [
+                        { id: 'etl_tool', label: 'Herramienta ETL principal', type: 'select', options: ['Informatica', 'DataStage', 'SSIS', 'Ab Initio', 'Talend', 'Custom Scripts', 'BTEQ/FastLoad/MultiLoad', 'Otra'] },
+                        { id: 'etl_jobs', label: 'Número total de jobs ETL', type: 'number', placeholder: 'Ej: 300' },
+                        { id: 'etl_critical', label: 'Jobs críticos de negocio', type: 'number', placeholder: 'Ej: 25' },
+                        { id: 'etl_frequency', label: 'Frecuencia de carga predominante', type: 'select', options: ['Diaria', 'Horaria', 'Continua/Streaming', 'Semanal', 'Mensual'] },
+                        { id: 'data_sources', label: 'Principales fuentes de datos', type: 'textarea', placeholder: 'Ej: Oracle, SQL Server, Salesforce, SAP, Archivos planos...' },
+                        { id: 'etl_volume', label: 'Volumen de carga diaria (GB)', type: 'number', placeholder: 'Ej: 500' }
+                    ]
+                },
+                {
+                    id: 'integration',
+                    title: '4. Integraciones y Consumidores',
+                    priority: 'medium',
+                    questions: [
+                        { id: 'bi_tools', label: 'Herramientas BI conectadas', type: 'textarea', placeholder: 'Ej: Tableau, Power BI, Qlik, MicroStrategy...' },
+                        { id: 'reporting_users', label: 'Usuarios de reportería', type: 'number', placeholder: 'Ej: 500' },
+                        { id: 'api_integrations', label: '¿Aplicaciones consumen vía API/ODBC?', type: 'select', options: ['No', 'Sí - pocas (< 5)', 'Sí - varias (5-20)', 'Sí - muchas (> 20)'] },
+                        { id: 'data_exports', label: 'Exportaciones de datos regulares', type: 'textarea', placeholder: 'Destinos, frecuencia, volumen...' },
+                        { id: 'ml_workloads', label: '¿Workloads de ML/Data Science?', type: 'select', options: ['No', 'Sí - Python/R', 'Sí - in-database ML', 'Planeado a futuro'] }
+                    ]
+                },
+                {
+                    id: 'technical',
+                    title: '5. Aspectos Técnicos Específicos',
+                    priority: 'high',
+                    questions: [
+                        { id: 'td_features', label: 'Features avanzados de Teradata usados', type: 'textarea', placeholder: 'Ej: Temporal Tables, JSON support, QueryGrid, NOPI tables...' },
+                        { id: 'partitioning', label: 'Estrategia de particionamiento actual', type: 'textarea', placeholder: 'Ej: PPI (Partition Primary Index), tipos de distribución...' },
+                        { id: 'compression', label: '¿Usa compresión de datos?', type: 'select', options: ['No', 'Sí - básica', 'Sí - avanzada (MVC)'] },
+                        { id: 'security_model', label: 'Modelo de seguridad actual', type: 'textarea', placeholder: 'Ej: LDAP, roles, row-level security...' },
+                        { id: 'network', label: 'Conectividad de red', type: 'select', options: ['On-premise', 'Hybrid', 'Ya en Azure', 'Multi-cloud'] },
+                        { id: 'disaster_recovery', label: 'Estrategia DR actual (RPO/RTO)', type: 'text', placeholder: 'Ej: RPO 1h, RTO 4h' }
+                    ]
+                },
+                {
+                    id: 'business',
+                    title: '6. Aspectos de Negocio',
+                    priority: 'high',
+                    questions: [
+                        { id: 'migration_driver', label: 'Principal driver de migración', type: 'select', options: ['Reducción de costos', 'Escalabilidad', 'Innovación/Modernización', 'Fin de contrato', 'Cloud-first strategy'] },
+                        { id: 'budget_range', label: 'Rango de presupuesto migración', type: 'select', options: ['< $100K', '$100K - $500K', '$500K - $1M', '$1M - $5M', '> $5M', 'Por definir'] },
+                        { id: 'timeline_target', label: 'Timeline objetivo migración completa', type: 'select', options: ['3-6 meses', '6-12 meses', '12-18 meses', '18-24 meses', '> 24 meses'] },
+                        { id: 'pilot_scope', label: 'Alcance propuesto para piloto', type: 'textarea', placeholder: 'Departamento, procesos específicos, % de datos...' },
+                        { id: 'business_impact', label: 'Impacto aceptable en operación', type: 'select', options: ['Cero downtime', 'Ventanas mantenimiento', 'Interrupciones programadas', 'Flexible'] },
+                        { id: 'compliance', label: 'Requerimientos regulatorios', type: 'textarea', placeholder: 'Ej: GDPR, HIPAA, SOX, PCI-DSS, residencia de datos...' }
+                    ]
+                },
+                {
+                    id: 'team',
+                    title: '7. Equipo y Capacidades',
+                    priority: 'medium',
+                    questions: [
+                        { id: 'team_size', label: 'Tamaño del equipo de datos', type: 'number', placeholder: 'Ej: 15' },
+                        { id: 'td_experts', label: 'Expertos en Teradata', type: 'number', placeholder: 'Ej: 4' },
+                        { id: 'azure_experience', label: 'Experiencia con Azure', type: 'select', options: ['Ninguna', 'Básica', 'Intermedia', 'Avanzada'] },
+                        { id: 'cloud_readiness', label: 'Madurez cloud de la organización', type: 'select', options: ['Inicial - sin cloud', 'Explorando', 'Adoptando', 'Optimizando', 'Cloud-native'] },
+                        { id: 'training_budget', label: '¿Presupuesto para capacitación?', type: 'select', options: ['No', 'Sí - limitado', 'Sí - suficiente', 'Sí - amplio'] }
+                    ]
+                },
+                {
+                    id: 'costs',
+                    title: '8. Análisis de Costos Actuales',
+                    priority: 'high',
+                    questions: [
+                        { id: 'td_license_annual', label: 'Costo anual licenciamiento Teradata ($)', type: 'number', placeholder: 'Si se conoce' },
+                        { id: 'td_maintenance', label: 'Costo anual mantenimiento ($)', type: 'number', placeholder: 'Si se conoce' },
+                        { id: 'td_infrastructure', label: 'Costo anual infraestructura ($)', type: 'number', placeholder: 'Hardware, datacenter...' },
+                        { id: 'td_personnel', label: 'Personal dedicado a Teradata (FTEs)', type: 'number', placeholder: 'Ej: 3' },
+                        { id: 'contract_end', label: 'Fin de contrato Teradata', type: 'text', placeholder: 'Ej: Diciembre 2025' }
+                    ]
+                }
+            ];
+
+            const getPriorityColor = (priority) => {
+                switch(priority) {
+                    case 'high': return 'text-red-600 bg-red-50';
+                    case 'medium': return 'text-yellow-600 bg-yellow-50';
+                    case 'low': return 'text-green-600 bg-green-50';
+                    default: return 'text-gray-600 bg-gray-50';
+                }
+            };
+
+            return (
+                <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 p-6">
+                    <div className="max-w-5xl mx-auto">
+                        {/* Header */}
+                        <div className="bg-white rounded-lg shadow-lg p-6 mb-6 no-print">
+                            <div className="flex items-start justify-between mb-4">
+                                <div>
+                                    <h1 className="text-3xl font-bold text-gray-800 mb-2">Assessment: Teradata → Azure</h1>
+                                    <p className="text-gray-600">Evaluación técnica y de negocio - Standalone Edition</p>
+                                </div>
+                            </div>
+
+                            {/* Client Info */}
+                            <div className="grid grid-cols-2 gap-4 mb-6">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">Cliente</label>
+                                    <input
+                                        type="text"
+                                        value={clientInfo.clientName}
+                                        onChange={(e) => handleClientInfoChange('clientName', e.target.value)}
+                                        placeholder="Nombre del cliente"
+                                        className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">Fecha</label>
+                                    <input
+                                        type="date"
+                                        value={clientInfo.date}
+                                        onChange={(e) => handleClientInfoChange('date', e.target.value)}
+                                        className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">Contacto Principal</label>
+                                    <input
+                                        type="text"
+                                        value={clientInfo.contact}
+                                        onChange={(e) => handleClientInfoChange('contact', e.target.value)}
+                                        placeholder="Nombre y cargo"
+                                        className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">Completado por</label>
+                                    <input
+                                        type="text"
+                                        value={clientInfo.completedBy}
+                                        onChange={(e) => handleClientInfoChange('completedBy', e.target.value)}
+                                        placeholder="Tu nombre"
+                                        className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Progress Bar */}
+                            <div className="mb-4">
+                                <div className="flex justify-between items-center mb-2">
+                                    <span className="text-sm font-medium text-gray-700">Progreso</span>
+                                    <span className="text-sm font-semibold text-indigo-600">{calculateCompletion()}%</span>
+                                </div>
+                                <div className="w-full bg-gray-200 rounded-full h-3">
+                                    <div 
+                                        className="bg-indigo-600 h-3 rounded-full transition-all duration-300"
+                                        style={{ width: `${calculateCompletion()}%` }}
+                                    ></div>
+                                </div>
+                            </div>
+
+                            {/* Action Buttons */}
+                            <div className="flex gap-3">
+                                <button 
+                                    onClick={exportToJSON}
+                                    className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700"
+                                >
+                                    📥 Exportar JSON
+                                </button>
+                                <button 
+                                    onClick={exportToCSV}
+                                    className="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700"
+                                >
+                                    📊 Exportar CSV
+                                </button>
+                                <button 
+                                    onClick={() => window.print()}
+                                    className="flex items-center gap-2 bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700"
+                                >
+                                    🖨️ Imprimir
+                                </button>
+                                <button 
+                                    onClick={clearAllData}
+                                    className="flex items-center gap-2 bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 ml-auto"
+                                >
+                                    🗑️ Borrar Todo
+                                </button>
+                            </div>
+
+                            <div className="mt-4 p-3 bg-blue-50 rounded-lg">
+                                <p className="text-sm text-blue-800">
+                                    💾 <strong>Los datos se guardan automáticamente</strong> en tu navegador. Puedes cerrar esta página y volver más tarde.
+                                </p>
+                            </div>
+                        </div>
+
+                        {/* Assessment Sections */}
+                        {assessmentSections.map((section) => (
+                            <div key={section.id} className="bg-white rounded-lg shadow-md mb-4 overflow-hidden">
+                                <div 
+                                    className="flex items-center justify-between p-4 cursor-pointer hover:bg-gray-50 transition no-print"
+                                    onClick={() => toggleSection(section.id)}
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <span className="text-gray-600">{expandedSections[section.id] ? '▼' : '▶'}</span>
+                                        <h2 className="text-xl font-semibold text-gray-800">{section.title}</h2>
+                                        <span className={`px-3 py-1 rounded-full text-xs font-medium ${getPriorityColor(section.priority)}`}>
+                                            {section.priority === 'high' ? 'Crítico' : section.priority === 'medium' ? 'Importante' : 'Opcional'}
+                                        </span>
+                                    </div>
+                                    <span className="text-sm text-gray-500">
+                                        {section.questions.filter(q => responses[q.id] && responses[q.id] !== '').length}/{section.questions.length}
+                                    </span>
+                                </div>
+
+                                {expandedSections[section.id] && (
+                                    <div className="p-6 bg-gray-50 border-t">
+                                        <div className="space-y-4">
+                                            {section.questions.map((question) => (
+                                                <div key={question.id} className="bg-white p-4 rounded-lg border border-gray-200">
+                                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                                        {question.label}
+                                                    </label>
+                                                    {question.type === 'text' && (
+                                                        <input
+                                                            type="text"
+                                                            placeholder={question.placeholder}
+                                                            value={responses[question.id] || ''}
+                                                            onChange={(e) => handleInputChange(question.id, e.target.value)}
+                                                            className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                                                        />
+                                                    )}
+                                                    {question.type === 'number' && (
+                                                        <input
+                                                            type="number"
+                                                            placeholder={question.placeholder}
+                                                            value={responses[question.id] || ''}
+                                                            onChange={(e) => handleInputChange(question.id, e.target.value)}
+                                                            className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                                                        />
+                                                    )}
+                                                    {question.type === 'select' && (
+                                                        <select
+                                                            value={responses[question.id] || ''}
+                                                            onChange={(e) => handleInputChange(question.id, e.target.value)}
+                                                            className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                                                        >
+                                                            <option value="">Seleccionar...</option>
+                                                            {question.options.map((option) => (
+                                                                <option key={option} value={option}>{option}</option>
+                                                            ))}
+                                                        </select>
+                                                    )}
+                                                    {question.type === 'textarea' && (
+                                                        <textarea
+                                                            placeholder={question.placeholder}
+                                                            value={responses[question.id] || ''}
+                                                            onChange={(e) => handleInputChange(question.id, e.target.value)}
+                                                            rows={3}
+                                                            className="w-full px-3 py-2 border border-gray-300 rounded-md"
+                                                        />
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        ))}
+
+                        {/* Footer */}
+                        <div className="bg-white rounded-lg shadow-lg p-6 mt-6">
+                            <h3 className="text-lg font-semibold text-gray-800 mb-3">Próximos Pasos</h3>
+                            <ul className="space-y-2 text-gray-700">
+                                <li>1. Completar assessment con stakeholders técnicos y de negocio</li>
+                                <li>2. Realizar análisis de complejidad de queries y objetos</li>
+                                <li>3. Definir arquitectura objetivo en Azure</li>
+                                <li>4. Elaborar TCO comparativo y roadmap</li>
+                                <li>5. Diseñar PoC con casos de uso</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        ReactDOM.render(<AssessmentApp />, document.getElementById('root'));
+    </script>
+</body>
+</html>
